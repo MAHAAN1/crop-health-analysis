@@ -13,8 +13,19 @@ export function reportText(r: AnalysisResult) {
     'MODIS uses nearest distinct 16-day composites within ±32 days; fill/invalid values excluded, no additional MODIS QA screening. Sentinel uses non-overlapping ±7-day windows clipped to today with SCL and dataMask filtering.',
   ].filter(Boolean).join('\n');
 }
-export function downloadReport(r: AnalysisResult) {
-  const url = URL.createObjectURL(new Blob([reportText(r)],{type:'text/plain;charset=utf-8'}));
-  const a = document.createElement('a'); a.href=url; a.download=`cropscope-${r.district.replace(/[^a-zA-Z0-9]/g,'_')}.txt`;
+export function downloadReport(r: AnalysisResult, csv = false) {
+  const url = URL.createObjectURL(new Blob([csv ? observationCsv(r) : reportText(r)],{type:csv ? 'text/csv;charset=utf-8' : 'text/plain;charset=utf-8'}));
+  const a = document.createElement('a'); a.href=url; a.download=`cropscope-${r.district.replace(/[^a-zA-Z0-9]/g,'_')}-${r.pre_date}-${r.post_date}.${csv ? "csv" : "txt"}`;
   document.body.appendChild(a); a.click(); a.remove(); setTimeout(()=>URL.revokeObjectURL(url),30000);
+}
+
+export function observationCsv(r: AnalysisResult) {
+  const rows = [
+    ["district", "source", "period", "requested_date", "from", "to", "mean_ndvi", "valid_pixels"],
+    ...[r.before, r.after].map((o, i) => [
+      r.district, r.provider, i === 0 ? "before" : "after", i === 0 ? r.pre_date : r.post_date,
+      o.from, o.to, o.mean.toFixed(4), String(o.valid_pixels),
+    ]),
+  ];
+  return rows.map(row => row.map(value => '"' + value.replace(/"/g, '""') + '"').join(",")).join("\r\n");
 }

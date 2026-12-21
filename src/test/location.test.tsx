@@ -42,3 +42,17 @@ it("offers an explicitly labelled local match when maps is unavailable", async (
   fireEvent.click(screen.getByText("Dismiss"));
   expect(screen.queryByText("Use this centre")).toBeNull();
 });
+
+it("offers the nearest centre when Maps has no district match", async () => {
+  invoke.mockResolvedValueOnce({error: { context: Response.json({error: "No match"}, {status:422}) }});
+  setup({latitude:17.385,longitude:78.487});
+  expect(await screen.findByText(/could not verify/)).toBeInTheDocument();
+  expect(screen.getByText("Use this centre")).toBeEnabled();
+});
+
+it("does not suggest an in-state centre for a confirmed out-of-state position", async () => {
+  invoke.mockResolvedValueOnce({error: { context: Response.json({error: "Your location is outside AP / Telangana coverage."}, {status:422}) }});
+  setup({latitude:17.385,longitude:78.487});
+  expect(await screen.findByText(/Outside Andhra/)).toBeInTheDocument();
+  expect(screen.queryByText("Use this centre")).toBeNull();
+});

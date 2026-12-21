@@ -2,7 +2,7 @@ import { render, screen } from "@testing-library/react";
 import { expect, it } from "vitest";
 import { validDate, windows, metrics, modisObservations, nearestDistinct } from "../../supabase/functions/_shared/analysis";
 import { analysis, type AnalysisResult } from "@/lib/analysis";
-import { reportText } from "@/lib/report";
+import { reportText, observationCsv } from "@/lib/report";
 import ResultsPanel from "@/components/ResultsPanel";
 
 const today = "2025-05-01";
@@ -40,4 +40,11 @@ it("filters fill pixels and never pairs the same observation twice", () => {
   const obs = modisObservations([{calendar_date:"2025-01-01",modis_date:"A2025001",data:[-3000,5000,7000]}],today);
   expect(obs[0].mean).toBeCloseTo(.6);
   expect(nearestDistinct(obs,obs,sample.pre_date,sample.post_date)).toBeNull();
+});
+
+it("exports both measurements with observation dates, source and sample counts", () => {
+  const rows = observationCsv(sample).split("\r\n");
+  expect(rows).toHaveLength(3);
+  expect(rows[1]).toContain('"NASA MODIS","before"');
+  expect(rows[2]).toContain('"2025-02-02","2025-02-17","0.4200","10"');
 });

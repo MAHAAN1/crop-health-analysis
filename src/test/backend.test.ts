@@ -65,3 +65,20 @@ it("keeps upstream error details private", async () => {
   expect(response.status).toBe(503);
   expect(await response.text()).not.toContain("internal details");
 });
+
+it("uses actual MODIS periods for both dates when Sentinel authentication fails", async () => {
+  const response = (date: string, value: number) => Response.json({
+    ncols: 17, nrows: 17, cellsize: 231.66,
+    subset: [{ calendar_date: date, data: [value, -3000] }],
+  });
+  mockFetch.mockResolvedValueOnce(Response.json({id:"user"}))
+    .mockResolvedValueOnce(new Response("private response", {status:401}))
+    .mockResolvedValueOnce(response("2025-01-01", 2100))
+    .mockResolvedValueOnce(response("2025-02-02", 2300));
+  const data = await (await request(sample)).json();
+  expect(data.provider).toContain("MODIS");
+  expect(data.before.mean).toBeCloseTo(.21);
+  expect(data.after.mean).toBeCloseTo(.23);
+  expect(data.before.valid_pixels).toBe(1);
+  expect(data.fallback_reason).toContain("401");
+});

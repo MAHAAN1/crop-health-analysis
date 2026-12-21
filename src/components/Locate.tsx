@@ -31,7 +31,12 @@ export default function Locate({ onChoose }: { onChoose: (centre: Centre) => voi
         body: { lat: +latitude.toFixed(2), lon: +longitude.toFixed(2) },
       });
       if (error?.context?.status === 422) {
-        setMessage("Google Maps could not confirm coverage. Choose a district below.");
+        const details = await error.context.json?.().catch(() => null);
+        if (details?.error?.includes("outside AP")) {
+          setMessage("Outside Andhra Pradesh and Telangana. Choose a district manually.");
+          return;
+        }
+        setSuggestion({ centre, description: "Google Maps could not verify your district. Approximate match from this device." });
         return;
       }
       const matched = !error && data?.area && data?.state;

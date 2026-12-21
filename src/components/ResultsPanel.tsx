@@ -1,7 +1,8 @@
-import { Loader2, Download } from "lucide-react";
+import { Loader2, Download, Sheet } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { downloadReport } from "@/lib/report";
+import MapCheck from "./MapCheck";
 import Coverage from "./Coverage";
 import { analysis, type AnalysisResult } from "@/lib/analysis";
 import type { District } from "../../supabase/functions/_shared/districts";
@@ -17,11 +18,7 @@ export default function ResultsPanel({ result, loading, selected }: Props) {
   );
   if (!result) return <div className="space-y-3">
     <Coverage selected={selected} />
-    {selected && <Button asChild className="w-full h-12" variant="outline">
-      <a target="_blank" rel="noopener noreferrer" href={`https://www.google.com/maps/@?api=1&map_action=map&center=${selected.lat},${selected.lon}&zoom=12&basemap=satellite`}>
-        View centre on Google Maps ↗
-      </a>
-    </Button>}
+    {selected && <MapCheck district={selected} key={selected.name} />}
   </div>;
   if (!analysis.safeParse(result).success) return <p role="alert">Incomplete comparison. Try different dates.</p>;
 
@@ -56,7 +53,10 @@ export default function ResultsPanel({ result, loading, selected }: Props) {
       <p className="text-sm text-muted-foreground leading-relaxed mt-5">{result.footprint}</p>
       {result.fallback_reason && <p className="text-sm mt-2">Both dates use MODIS. {result.fallback_reason}</p>}
       <p className="text-sm mt-3">Season and harvest affect greenness. Check field conditions before estimating crop loss.</p>
-      <Button onClick={() => downloadReport(result)} className="mt-6 w-full h-11" variant="outline"><Download /> Download report</Button>
+      <div className="flex flex-wrap gap-2 mt-6">
+        <Button onClick={() => downloadReport(result)} className="grow h-11"><Download /> Download report</Button>
+        <Button onClick={() => downloadReport(result, true)} variant="outline" className="grow h-11"><Sheet /> Export CSV</Button>
+      </div>
     </Card>
   );
 }

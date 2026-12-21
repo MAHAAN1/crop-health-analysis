@@ -101,12 +101,12 @@ export default function Index() {
   if (!session) return <p className="p-8" role="status">Checking your session…</p>;
 
   return (
-    <div className="min-h-screen">
+    <div className="min-h-screen dashboard">
       <header className="border-b bg-card">
         <div className="container max-w-6xl flex items-center justify-between py-3 gap-4">
-          <div className="wordmark"><span><Leaf size={22} /></span>CropScope</div>
+          <div className="wordmark shrink-0"><span><Leaf size={22} /></span>CropScope</div>
           <div className="flex items-center gap-3 min-w-0">
-            <div className="hidden md:block"><MethodDialog /></div><span className="text-sm text-muted-foreground hidden sm:block truncate">{session.user.email}</span>
+            <div className="hidden md:block [&_button]:mt-0"><MethodDialog /></div><span className="text-sm text-muted-foreground hidden sm:block truncate">{session.user.email}</span>
             <Button variant="ghost" className="h-11" onClick={signOut}><LogOut /> Sign out</Button>
           </div>
         </div>

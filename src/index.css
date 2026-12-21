@@ -165,3 +165,10 @@ button.method-button:hover { text-decoration:underline; background:transparent; 
   .intro .lead { margin-bottom:24px; }
   .cover-note p:last-child { font-size:.92rem; }
 }
+
+@media (max-width: 400px) {
+  .dashboard .wordmark { font-size:1.1rem; gap:6px; }
+  .dashboard .wordmark > span { padding:8px; }
+  .dashboard h1 { font-size:2rem; }
+  .dashboard header button { padding-inline:6px; }
+}

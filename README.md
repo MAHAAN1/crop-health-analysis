@@ -1,6 +1,8 @@
 # Crop Health Analysis
 
-**CropScope** compares vegetation greenness around 55 district centres in Andhra Pradesh and Telangana. Select a state, region, district and two dates to see the change in mean NDVI from Sentinel-2 imagery. Download a text report with the measurement windows, values and interpretation.
+[Open CropScope](https://crop-health-analysis-inky.vercel.app)
+
+**CropScope** compares vegetation greenness around 55 district centres in Andhra Pradesh and Telangana. Select a state, region, district and two dates to see the change in mean NDVI from Sentinel-2 imagery. Download a text report for field review or a CSV file with both observations for spreadsheet analysis.
 
 ## Reading a comparison
 
@@ -29,7 +31,7 @@ npm run dev
 ```
 
 1. Set VITE_SUPABASE_URL and VITE_SUPABASE_PUBLISHABLE_KEY in .env.local for your Supabase project. Restart Vite after changing them. Never put provider secrets or service-role credentials in VITE_ variables.
-2. For a standalone installation, enable Google sign-in in Supabase Auth and allow your local and production redirect URLs, including the trailing slash. The default local URL is http://localhost:8080/. Lovable preview and lovable.app hosts retain the Lovable OAuth integration.
+2. For a standalone installation, enable email magic links and Google sign-in in Supabase Auth and allow your local and production redirect URLs, including the trailing slash. The default local URL is http://localhost:8080/. For a Lovable-managed Google provider, set VITE_LOVABLE_ORIGIN to the trusted project origin and add the exact production redirect URL to the project’s authentication settings. Leave this variable blank for standalone Supabase Google OAuth.
 3. In Supabase Edge Function secrets, set SH_CLIENT_ID and SH_CLIENT_SECRET for a Sentinel Hub OAuth client with Statistical API access. When Sentinel Hub is unavailable, the app requests both observations from the NASA ORNL DAAC API. The optional reverse-geocode function requires a linked Lovable Google Maps Platform connection with GOOGLE_MAPS_API_KEY and LOVABLE_API_KEY available server-side.
 4. To deploy the backend to your own project, sign in with the Supabase CLI and run the commands below. No application database tables are required. The function checks the signed-in user with Supabase Auth and resolves the district bounds server-side.
 
