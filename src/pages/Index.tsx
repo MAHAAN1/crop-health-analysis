@@ -48,7 +48,10 @@ export default function Index() {
     }
     const { data } = supabase.auth.onAuthStateChange((_event, current) => {
       setSession(current);
-      if (!current) navigate("/auth", { replace: true });
+      if (!current) {
+        const failed = /[?#&]error=/.test(window.location.href);
+        navigate(failed ? "/auth?error=login" : "/auth", { replace: true });
+      }
     });
     return () => data.subscription.unsubscribe();
   }, [navigate]);

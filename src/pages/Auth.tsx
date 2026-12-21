@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";
+import EmailLogin from "@/components/EmailLogin";
 import MethodDialog from "@/components/MethodDialog";
 import { ArrowUpRight, Leaf, Satellite } from "lucide-react";
 import { useNavigate } from "react-router-dom";
@@ -31,7 +32,7 @@ const Auth = () => {
     try {
       const redirect = window.location.origin + "/";
       const hosted = /\.(lovable\.app|lovableproject\.com)$/.test(window.location.hostname);
-      const result = hosted
+      const result = hosted || import.meta.env.VITE_LOVABLE_ORIGIN
         ? await (await import("@/integrations/lovable")).lovable.auth.signInWithOAuth("google", { redirect_uri: redirect })
         : await supabase.auth.signInWithOAuth({ provider: "google", options: { redirectTo: redirect } });
       if (result.error) throw result.error;
@@ -56,6 +57,7 @@ const Auth = () => {
               {loading ? "Connecting…" : "Continue with Google"} <ArrowUpRight />
             </Button>
           ) : <p role="alert">Set the two Supabase values in .env.example and restart the app to connect.</p>}
+          {supabase && <EmailLogin />}
           {error && <p role="alert" className="mt-3 text-destructive">{error}</p>}
           <p className="mt-4 text-sm text-muted-foreground">Location sharing is optional. You can choose a district manually.</p>
           <MethodDialog />

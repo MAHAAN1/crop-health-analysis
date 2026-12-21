@@ -136,11 +136,11 @@ All colors MUST be HSL.
 .wordmark { display:flex; align-items:center; gap:11px; font-size:1.45rem; letter-spacing:-.05em; font-weight:700; }
 .wordmark > span { background:#102f27; color:#e3f598; padding:10px; border-radius:14px 14px 14px 3px; }
 .sign-page { min-height:100svh; display:grid; grid-template-columns: 46% 54%; padding:16px; }
-.sign-copy { display:flex; flex-direction:column; justify-content:space-between; align-items:flex-start; gap:48px; padding:clamp(24px,5vh,72px) clamp(28px,6vw,140px); }
+.sign-copy { display:flex; flex-direction:column; justify-content:space-between; align-items:flex-start; gap:32px; padding:clamp(24px,4vh,64px) clamp(28px,6vw,140px); }
 .intro { max-width:480px; }
-.overline { font-weight:700; font-size:.72rem; line-height:1.5; letter-spacing:.13em; text-transform:uppercase; }
+.overline { text-decoration:none; font-weight:700; font-size:.72rem; line-height:1.5; letter-spacing:.13em; text-transform:uppercase; }
 .intro .overline { color:#446455; }
-.intro h1 { margin:24px 0; font-size:clamp(3rem,5.25vw,6.6rem); letter-spacing:-.057em; line-height:1.035; font-weight:500; }
+.intro h1 { margin:24px 0; font-size:clamp(2.6rem,4.4vw,4.7rem); letter-spacing:-.057em; line-height:1.035; font-weight:500; }
 .intro h1 em { color:#447650; }
 .lead { color:#50645d; font-size:clamp(1rem,1.2vw,1.25rem); line-height:1.65; margin-bottom:32px; }
 button.google-action { width:100%; padding:0 18px; height:58px; background:#102f27; color:white; border-radius:14px; font-size:1rem; font-weight:600; }
@@ -155,7 +155,7 @@ button.method-button:hover { text-decoration:underline; background:transparent; 
 .cover-mark { display:flex; align-items:center; gap:10px; padding:10px 16px; border-radius:25px; background:#102f27cc; font-size:.76rem; letter-spacing:.06em; text-transform:uppercase; }
 .cover-note { max-width:485px; }
 .cover-note .overline { color:#e3f598; }
-.cover-note h2 { font-size:clamp(2rem,3.1vw,4rem); line-height:1.12; margin:12px 0; }
+.cover-note h2 { font-size:clamp(2rem,2.4vw,2.8rem); line-height:1.12; margin:12px 0; }
 .cover-note p:last-child { line-height:1.65; max-width:430px; }
 @media (max-width: 850px) {
   .sign-page { grid-template-columns:1fr; padding:12px; gap:20px; }

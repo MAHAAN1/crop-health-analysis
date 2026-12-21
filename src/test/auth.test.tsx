@@ -44,3 +44,15 @@ it("returns to the workspace when a session arrives and unsubscribes on unmount"
   expect(screen.getByText("Signed in")).toBeInTheDocument();
   expect(auth.unsubscribe).toHaveBeenCalled();
 });
+
+it("sends a sign-in link only on submit and returns to this origin", async () => {
+  const send = vi.fn().mockResolvedValue({ error: null });
+  Object.assign(auth, { signInWithOtp: send });
+  signInPage();
+  fireEvent.click(screen.getByText("Continue with email"));
+  expect(send).not.toHaveBeenCalled();
+  fireEvent.change(screen.getByLabelText("Email address"), {target:{value:"test@example.com"}});
+  fireEvent.click(screen.getByText("Send link"));
+  expect(await screen.findByText(/Check your inbox/)).toBeInTheDocument();
+  expect(send).toHaveBeenCalledWith({ email: "test@example.com", options: { emailRedirectTo: window.location.origin + "/" } });
+});
