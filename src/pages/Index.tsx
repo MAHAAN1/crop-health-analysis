@@ -3,7 +3,9 @@ import { useNavigate } from "react-router-dom";
 import { supabase } from "@/integrations/supabase/client";
 import type { Session } from "@supabase/supabase-js";
 import { STATES } from "../../supabase/functions/_shared/districts";
-import { dateError, todayInIndia } from "../../supabase/functions/_shared/dates";
+import { validDate } from "../../supabase/functions/_shared/analysis";
+import Locate from "@/components/Locate";
+import MethodDialog from "@/components/MethodDialog";
 import { analysis, type AnalysisResult } from "@/lib/analysis";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -54,7 +56,10 @@ export default function Index() {
   const state = STATES.find(s => s.name === stateName);
   const region = state?.regions.find(r => r.name === regionName);
   const district = region?.districts.find(d => d.name === districtName);
-  const problem = dateError(before, after);
+  const today = new Date().toISOString().slice(0, 10);
+  const problem = !validDate(before, today) || !validDate(after, today)
+    ? "Select dates from 18 February 2000 through today (UTC)."
+    : before >= after ? "Choose a later date for the second observation." : "";
 
   const signOut = async () => {
     const { error } = await supabase.auth.signOut({ scope: "local" });
@@ -68,11 +73,12 @@ export default function Index() {
     setError("");
     try {
       const { data, error } = await supabase.functions.invoke("analyze", {
-        body: { district: district.name, bbox: district.bbox, pre_date: before, post_date: after },
+        body: { district: district.name, pre_date: before, post_date: after },
       });
       if (error) {
         setError(error.context?.status === 401 ? "Your session expired. Sign in again."
-          : "Could not reach the analysis service. Please try again.");
+          : error.context?.status === 422 ? "No distinct satellite periods found. Try older dates several weeks apart."
+          : "The satellite service is unavailable. Please retry in a moment.");
         return;
       }
       const parsed = analysis.safeParse(data);
@@ -81,7 +87,7 @@ export default function Index() {
         setError("No complete comparison was returned. Try dates farther apart.");
         return;
       }
-      setResult(parsed.data);
+      setResult(parsed.data as AnalysisResult);
     } catch {
       setError("The comparison failed. Check your connection and try again.");
     } finally {
@@ -95,15 +101,17 @@ export default function Index() {
     <div className="min-h-screen">
       <header className="border-b bg-card">
         <div className="container max-w-6xl flex items-center justify-between py-3 gap-4">
-          <div className="flex items-center gap-2 text-xl font-bold text-primary"><Leaf /> CropScope</div>
+          <div className="wordmark"><span><Leaf size={22} /></span>CropScope</div>
           <div className="flex items-center gap-3 min-w-0">
-            <span className="text-sm text-muted-foreground hidden sm:block truncate">{session.user.email}</span>
+            <div className="hidden md:block"><MethodDialog /></div><span className="text-sm text-muted-foreground hidden sm:block truncate">{session.user.email}</span>
             <Button variant="ghost" className="h-11" onClick={signOut}><LogOut /> Sign out</Button>
           </div>
         </div>
       </header>
       <main className="container max-w-6xl py-8 sm:py-12">
-        <h1 className="text-4xl sm:text-5xl font-semibold leading-tight">Compare vegetation health</h1>
+        <p className="overline text-primary mb-3">Field workspace &nbsp; / &nbsp; Andhra Pradesh &amp; Telangana</p>
+        <h1 className="text-4xl sm:text-5xl font-semibold leading-tight">Vegetation comparison</h1>
+        <div className="md:hidden"><MethodDialog /></div>
         <p className="mt-3 text-muted-foreground">Choose a location and two dates to measure the change in greenness around a district centre.</p>
         <div className="mt-8 grid gap-6 lg:grid-cols-[1fr_1.12fr] items-start">
           <Card className="p-5 sm:p-8 rounded-2xl min-w-0">
@@ -111,23 +119,27 @@ export default function Index() {
               onChange={() => { setResult(null); setError(""); }}>
               <fieldset disabled={loading} className="space-y-4 min-w-0">
                 <legend className="font-display text-2xl font-semibold">Study area</legend>
+                <Locate onChoose={c => {
+                  setState(c.state); setRegion(c.region); setDistrict(c.district.name);
+                  setResult(null); setError("");
+                }} />
                 <LocationSelect label="State" value={stateName} options={STATES}
                   onChange={name => { setState(name); setRegion(""); setDistrict(""); }} />
                 <LocationSelect label="Region" value={regionName} options={state?.regions}
                   onChange={name => { setRegion(name); setDistrict(""); }} />
                 <LocationSelect label="District" value={districtName} options={region?.districts} onChange={setDistrict} />
-                {district && <p className="text-sm text-muted-foreground">0.4° × 0.4° sample centred at {district.lat.toFixed(3)}°N, {district.lon.toFixed(3)}°E.</p>}
+                {district && <p className="text-sm text-muted-foreground">Sampling centre at {district.lat.toFixed(3)}°N, {district.lon.toFixed(3)}°E.</p>}
                 <div className="grid sm:grid-cols-2 gap-4 pt-2">
                   <label className="text-sm font-semibold">Before
-                    <Input type="date" value={before} max={todayInIndia()} onChange={e => setBefore(e.target.value)}
+                    <Input type="date" value={before} min="2000-02-18" max={today} onChange={e => setBefore(e.target.value)}
                       className="mt-2 h-11 min-w-0 bg-card font-normal" required />
                   </label>
                   <label className="text-sm font-semibold">After
-                    <Input type="date" value={after} max={todayInIndia()} onChange={e => setAfter(e.target.value)}
+                    <Input type="date" value={after} min="2000-02-18" max={today} onChange={e => setAfter(e.target.value)}
                       className="mt-2 h-11 min-w-0 bg-card font-normal" required />
                   </label>
                 </div>
-                <p className="text-sm text-muted-foreground">Imagery may come from up to seven days either side of each date.</p>
+                <p className="text-sm text-muted-foreground">Allow several weeks between dates. Each result shows the actual observation periods.</p>
                 {before && after && problem && <p role="alert" className="text-sm text-destructive">{problem}</p>}
                 {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
                 <Button type="submit" disabled={!district || !!problem || loading} className="w-full h-12">
@@ -142,7 +154,7 @@ export default function Index() {
         </div>
       </main>
       <footer className="container max-w-6xl border-t py-6 text-sm text-muted-foreground">
-        Normalized Difference Vegetation Index (NDVI) = (B08 − B04) / (B08 + B04) · Copernicus Sentinel-2 L2A via Sentinel Hub
+        Normalized Difference Vegetation Index (NDVI) = (B08 − B04) / (B08 + B04) · Sentinel-2 L2A &amp; NASA MODIS
       </footer>
     </div>
   );

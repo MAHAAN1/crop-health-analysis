@@ -43,7 +43,7 @@ export default function Coverage({ selected }: { selected?: District }) {
         </div>
         <p className="mt-4 border-t border-white/20 pt-4 text-sm text-white/85">
           {selected ? `${selected.name} · ${selected.lat.toFixed(3)}°N, ${selected.lon.toFixed(3)}°E`
-            : `${districts.length} locations · Each sample covers 0.4° × 0.4° around a district centre.`}
+            : `${districts.length} locations · Choose a district to highlight its sampling centre.`}
         </p>
       </figcaption>
     </figure>

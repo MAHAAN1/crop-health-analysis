@@ -126,3 +126,42 @@ All colors MUST be HSL.
     letter-spacing: -0.02em;
   }
 }
+
+:root {
+  --background: 84 24% 96%;
+  --foreground: 164 49% 12%;
+  --border: 138 15% 87%;
+  --primary: 159 61% 20%;
+}
+.wordmark { display:flex; align-items:center; gap:11px; font-size:1.45rem; letter-spacing:-.05em; font-weight:700; }
+.wordmark > span { background:#102f27; color:#e3f598; padding:10px; border-radius:14px 14px 14px 3px; }
+.sign-page { min-height:100svh; display:grid; grid-template-columns: 46% 54%; padding:16px; }
+.sign-copy { display:flex; flex-direction:column; justify-content:space-between; align-items:flex-start; gap:48px; padding:clamp(24px,5vh,72px) clamp(28px,6vw,140px); }
+.intro { max-width:480px; }
+.overline { font-weight:700; font-size:.72rem; line-height:1.5; letter-spacing:.13em; text-transform:uppercase; }
+.intro .overline { color:#446455; }
+.intro h1 { margin:24px 0; font-size:clamp(3rem,5.25vw,6.6rem); letter-spacing:-.057em; line-height:1.035; font-weight:500; }
+.intro h1 em { color:#447650; }
+.lead { color:#50645d; font-size:clamp(1rem,1.2vw,1.25rem); line-height:1.65; margin-bottom:32px; }
+button.google-action { width:100%; padding:0 18px; height:58px; background:#102f27; color:white; border-radius:14px; font-size:1rem; font-weight:600; }
+button.google-action:hover { background:#1d503c; }
+button.google-action svg:first-child { width:30px; height:30px; padding:6px; border-radius:50%; background:white; margin-right:5px; }
+button.google-action svg:last-child { margin-left:auto; width:19px; height:19px; }
+button.method-button { margin-top:16px; padding:0; height:44px; color:#135842; font-weight:600; }
+button.method-button:hover { text-decoration:underline; background:transparent; }
+.sign-cover { isolation:isolate; position:relative; overflow:hidden; display:flex; flex-direction:column; justify-content:space-between; align-items:flex-start; padding:clamp(28px,4vw,72px); border-radius:28px; color:white; background:repeating-radial-gradient(ellipse at 20% -15%,#466f37 0 20px,#557842 22px 40px,#345d36 42px 57px); }
+.sign-cover img, .sign-cover::after { position:absolute; inset:0; width:100%; height:100%; object-fit:cover; z-index:-2; }
+.sign-cover::after { content:""; background:linear-gradient(0deg,rgba(5,32,21,.87),rgba(12,39,15,.04) 66%); z-index:-1; }
+.cover-mark { display:flex; align-items:center; gap:10px; padding:10px 16px; border-radius:25px; background:#102f27cc; font-size:.76rem; letter-spacing:.06em; text-transform:uppercase; }
+.cover-note { max-width:485px; }
+.cover-note .overline { color:#e3f598; }
+.cover-note h2 { font-size:clamp(2rem,3.1vw,4rem); line-height:1.12; margin:12px 0; }
+.cover-note p:last-child { line-height:1.65; max-width:430px; }
+@media (max-width: 850px) {
+  .sign-page { grid-template-columns:1fr; padding:12px; gap:20px; }
+  .sign-copy { width:100%; max-width:540px; margin:auto; padding:16px 12px; gap:36px; }
+  .sign-cover { min-height:390px; border-radius:20px; }
+  .intro h1 { font-size:clamp(2.5rem,12vw,4.4rem); margin:18px 0; }
+  .intro .lead { margin-bottom:24px; }
+  .cover-note p:last-child { font-size:.92rem; }
+}

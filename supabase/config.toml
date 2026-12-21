@@ -1,4 +1,8 @@
 project_id = "crop-health-analysis"
 
+# Both handlers verify the bearer with auth.getUser before making provider calls.
 [functions.analyze]
-verify_jwt = true
+verify_jwt = false
+
+[functions.reverse-geocode]
+verify_jwt = false

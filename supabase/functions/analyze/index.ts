@@ -1,117 +1,95 @@
-import { dateError, windows } from "../_shared/dates.ts";
-import { districts, type District } from "../_shared/districts.ts";
+import { corsHeaders } from 'npm:@supabase/supabase-js@2/cors';
+import { z } from 'npm:zod@3';
+import { STATES } from '../_shared/districts.ts';
+import { authenticated } from '../_shared/auth.ts';
+import { DAY, validDate, windows, modisDate, modisObservations, nearestDistinct, metrics, type Period, type Observation } from '../_shared/analysis.ts';
 
-const cors = {
-  "Access-Control-Allow-Origin": "*",
-  "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
-  "Access-Control-Allow-Methods": "POST, OPTIONS",
-};
-const json = (body: unknown, status = 200) => Response.json(body, { status, headers: cors });
-const hub = "https://services.sentinel-hub.com";
-let cached: { value: string; expiresAt: number } | undefined;
-
-async function signedIn(request: Request) {
-  const authorization = request.headers.get("authorization");
-  if (!authorization?.match(/^Bearer \S+$/i)) return false;
-  const response = await fetch(Deno.env.get("SUPABASE_URL") + "/auth/v1/user", {
-    headers: { authorization, apikey: Deno.env.get("SUPABASE_ANON_KEY")! },
-    signal: AbortSignal.timeout(8000),
+const json = (data: unknown, status = 200) => new Response(JSON.stringify(data), { status, headers: { ...corsHeaders, 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } });
+const Schema = z.object({ district: z.string().min(1).max(100), pre_date: z.string(), post_date: z.string() }).strict();
+let cachedToken: { value: string; expires: number } | null = null;
+class ProviderFailure extends Error { constructor(public safeReason: string) { super(safeReason); } }
+async function sentinelToken() {
+  if (cachedToken && cachedToken.expires > Date.now() + 60000) return cachedToken.value;
+  const id = Deno.env.get('SH_CLIENT_ID'), secret = Deno.env.get('SH_CLIENT_SECRET');
+  if (!id || !secret) throw new ProviderFailure('Sentinel Hub OAuth is not configured.');
+  const response = await fetch('https://services.sentinel-hub.com/auth/realms/main/protocol/openid-connect/token', {
+    method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams({ grant_type: 'client_credentials', client_id: id, client_secret: secret }), signal: AbortSignal.timeout(15000),
   });
-  return response.ok && Boolean((await response.json()).id);
-}
-
-async function getAccessToken(): Promise<string> {
-  const clientId = Deno.env.get("SH_CLIENT_ID");
-  const secret = Deno.env.get("SH_CLIENT_SECRET");
-  if (!clientId || !secret) {
-    const token = Deno.env.get("SENTINEL_HUB_API_KEY");
-    if (token) return token;
-    throw new Error("Missing satellite credentials");
-  }
-  const now = Date.now();
-  if (cached && cached.expiresAt > now + 60_000) return cached.value;
-  const response = await fetch(hub + "/auth/realms/main/protocol/openid-connect/token", {
-    method: "POST",
-    body: new URLSearchParams({
-      grant_type: "client_credentials", client_id: clientId, client_secret: secret,
-    }),
-    signal: AbortSignal.timeout(10000),
-  });
-  if (!response.ok) throw new Error("Satellite authentication failed");
+  if (!response.ok) throw new ProviderFailure(`Sentinel Hub authentication unavailable (HTTP ${response.status}).`);
   const data = await response.json();
-  if (!data.access_token) throw new Error("Missing access token");
-  cached = { value: data.access_token, expiresAt: now + data.expires_in * 1000 };
-  return cached.value;
+  if (typeof data.access_token !== 'string') throw new ProviderFailure('Sentinel Hub returned no access token.');
+  cachedToken = { value: data.access_token, expires: Date.now() + (Number(data.expires_in) || 3600) * 1000 };
+  return cachedToken.value;
 }
-
 const evalscript = `//VERSION=3
-function setup() {
-  return {
-    input: [{ bands: ["B04", "B08", "SCL", "dataMask"] }],
-    output: [{ id: "ndvi", bands: 1, sampleType: "FLOAT32" }, { id: "dataMask", bands: 1 }]
-  };
-}
+function setup() { return { input: [{ bands: ["B04","B08","SCL","dataMask"] }], output: [{ id:"ndvi",bands:1,sampleType:"FLOAT32" },{ id:"dataMask",bands:1 }] }; }
 function evaluatePixel(s) {
   const sum = s.B08 + s.B04;
-  const valid = s.dataMask && sum > 0 && [4, 5, 6].includes(s.SCL);
-  return { ndvi: [valid ? (s.B08 - s.B04) / sum : 0], dataMask: [valid ? 1 : 0] };
+  const valid = s.dataMask === 1 && [4,5,6,7].indexOf(s.SCL) !== -1 && sum > 0;
+  return { ndvi:[valid ? (s.B08-s.B04)/sum : 0], dataMask:[valid ? 1 : 0] };
 }`;
-
-async function meanNdvi(token: string, bbox: District["bbox"], period: ReturnType<typeof windows>[number]) {
-  const timeRange = { from: period.from + "T00:00:00Z", to: period.to + "T00:00:00Z" };
-  const response = await fetch(hub + "/api/v1/statistics", {
-    method: "POST",
-    headers: { Authorization: "Bearer " + token, "Content-Type": "application/json" },
-    signal: AbortSignal.timeout(30000),
-    body: JSON.stringify({
-      input: {
-        bounds: { bbox, properties: { crs: "http://www.opengis.net/def/crs/EPSG/0/4326" } },
-        data: [{ type: "sentinel-2-l2a", dataFilter: { maxCloudCoverage: 40, mosaickingOrder: "leastCC" } }],
-      },
-      aggregation: {
-        timeRange, aggregationInterval: { of: "P" + period.days + "D" }, evalscript,
-        resx: 0.0009, resy: 0.0009,
-      },
-    }),
+async function sentinelMean(token: string, bbox: number[], period: Period): Promise<Observation> {
+  const response = await fetch('https://services.sentinel-hub.com/api/v1/statistics', {
+    method: 'POST', headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }, signal: AbortSignal.timeout(25000),
+    body: JSON.stringify({ input: { bounds: { bbox, properties: { crs: 'http://www.opengis.net/def/crs/EPSG/0/4326' } },
+      data: [{ type: 'sentinel-2-l2a', dataFilter: { timeRange: period, maxCloudCoverage: 40, mosaickingOrder: 'leastCC' } }] },
+      aggregation: { timeRange: period, aggregationInterval: { of: `P${(Date.parse(period.to)-Date.parse(period.from))/DAY}D` }, evalscript, resx: 0.0009, resy: 0.0009 }, calculations: { ndvi: {} } }),
   });
-  if (!response.ok) throw new Error("Statistics request failed");
-  const interval = (await response.json()).data?.[0];
-  if (interval?.error) throw new Error("Statistics calculation failed");
-  const stats = interval?.outputs?.ndvi?.bands?.B0?.stats;
-  const value = stats?.mean;
-  if (!Number.isFinite(value) || Math.abs(value) > 1 || stats.sampleCount <= stats.noDataCount) return null;
-  return Number(value.toFixed(4));
-}
-
-Deno.serve(async (req: Request) => {
-  if (req.method === "OPTIONS") return new Response(null, { headers: cors });
-  if (req.method !== "POST") return json({ error: "Use POST." }, 405);
-  try {
-    if (!await signedIn(req)) return json({ error: "Sign in to compare dates." }, 401);
-    const body = await req.json().catch(() => null);
-    const district = districts.find(d => d.name === body?.district);
-    if (!district) return json({ error: "Choose a supported district." }, 400);
-    const { pre_date, post_date } = body;
-    const error = dateError(pre_date, post_date);
-    if (error) return json({ error }, 400);
-
-    // Look up the sampling box on the server. Never use client-supplied coordinates.
-    const periods = windows(pre_date, post_date);
-    const token = await getAccessToken();
-    const [pre, post] = await Promise.all(periods.map(p => meanNdvi(token, district.bbox, p)));
-    if (pre === null || post === null) {
-      return json({ error: "No usable imagery for one or both dates. Try dates farther apart." });
-    }
-
-    const change = Number((post - pre).toFixed(4));
-    const color = change <= -0.3 ? "severe" : change <= -0.1 ? "moderate" : "healthy";
-    return json({
-      district: district.name, pre_date, post_date, periods,
-      ndvi_pre: pre, ndvi_post: post, ndvi_change: change,
-      damage_percent: pre > 0.05 ? Number(Math.max(0, -100 * change / pre).toFixed(1)) : null,
-      color, classification: { severe: "Large decline", moderate: "Moderate decline", healthy: "Small or no decline" }[color],
-    });
-  } catch {
-    return json({ error: "Analysis is temporarily unavailable. Please try again later." }, 502);
+  if (!response.ok) {
+    if (response.status === 401) cachedToken = null;
+    throw new ProviderFailure(`Sentinel Hub statistics unavailable (HTTP ${response.status}).`);
   }
+  const data = await response.json();
+  let sum = 0, count = 0;
+  for (const interval of data.data ?? []) {
+    const s = interval?.outputs?.ndvi?.bands?.B0?.stats;
+    const valid = Number(s?.sampleCount) - Number(s?.noDataCount ?? 0);
+    if (Number.isFinite(s?.mean) && s.mean >= -1 && s.mean <= 1 && valid > 0) { sum += s.mean * valid; count += valid; }
+  }
+  if (!count) throw new ProviderFailure('Sentinel Hub found no usable cloud-filtered pixels.');
+  return { ...period, to: new Date(Date.parse(period.to) - DAY).toISOString().slice(0,10), from: period.from.slice(0,10), mean: sum / count, valid_pixels: count, actual_date: null };
+}
+async function modis(lat: number, lon: number, date: string, today: string) {
+  const start = new Date(Math.max(Date.parse('2000-02-18'), Date.parse(date) - 32*DAY)).toISOString().slice(0,10);
+  const end = new Date(Math.min(Date.parse(today), Date.parse(date) + 32*DAY)).toISOString().slice(0,10);
+  const params = new URLSearchParams({ latitude: String(lat), longitude: String(lon), band: '250m_16_days_NDVI', startDate: modisDate(start), endDate: modisDate(end), kmAboveBelow: '2', kmLeftRight: '2' });
+  const response = await fetch(`https://modis.ornl.gov/rst/api/v1/MOD13Q1/subset?${params}`, { headers: { Accept: 'application/json' }, signal: AbortSignal.timeout(30000) });
+  if (!response.ok) throw new ProviderFailure(`NASA MODIS unavailable (HTTP ${response.status}). Try again later or choose other dates.`);
+  const data = await response.json();
+  if (!Array.isArray(data.subset)) throw new ProviderFailure('NASA MODIS returned no usable subset. Try other dates.');
+  return { observations: modisObservations(data.subset, today), width: Number(data.ncols)*Number(data.cellsize)/1000, height: Number(data.nrows)*Number(data.cellsize)/1000 };
+}
+Deno.serve(async (req) => {
+  if (req.method === 'OPTIONS') return new Response('ok', { headers: corsHeaders });
+  if (req.method !== 'POST') return json({ error: 'Use POST.' },405);
+  if (!await authenticated(req)) return json({ error: 'Sign in with Google to compare satellite observations.' },401);
+  let parsed;
+  try { parsed = Schema.safeParse(await req.json()); } catch { return json({ error: 'Send a valid comparison request.' },400); }
+  if (!parsed.success) return json({ error: 'Choose a supported district and two valid dates. Do not send coordinates.' },400);
+  const { district, pre_date, post_date } = parsed.data;
+  const centre = STATES.flatMap(s => s.regions.flatMap(r => r.districts)).find(d => d.name === district);
+  const today = new Date().toISOString().slice(0,10);
+  if (!centre) return json({ error: 'Unknown district. Select a supported AP or Telangana centre.' },400);
+  if (!validDate(pre_date,today) || !validDate(post_date,today) || pre_date >= post_date) return json({ error: 'Dates must be real, from 18 February 2000 through today, with the first before the second.' },400);
+  const [first,second] = windows(pre_date,post_date,today);
+  let before: Observation, after: Observation, provider = 'Sentinel Hub · Sentinel-2 L2A', fallback_reason: string | null = null;
+  let footprint = 'Centre ±0.2° bounding box (not a district boundary); ~100 m sampling. SCL cloud / shadow / snow filtering.';
+  try {
+    const token = await sentinelToken();
+    [before,after] = await Promise.all([sentinelMean(token,centre.bbox,first),sentinelMean(token,centre.bbox,second)]);
+  } catch (error) {
+    fallback_reason = error instanceof ProviderFailure ? error.safeReason : 'Sentinel Hub request could not complete.';
+    try {
+      const [a,b] = await Promise.all([modis(centre.lat,centre.lon,pre_date,today),modis(centre.lat,centre.lon,post_date,today)]);
+      const pair = nearestDistinct(a.observations,b.observations,pre_date,post_date);
+      if (!pair) return json({ error: 'No distinct usable MODIS 16-day composites near both dates (±32 days). Try dates farther apart or older dates.', sentinel_status: fallback_reason },422);
+      [before,after] = pair;
+      provider = 'NASA ORNL DAAC · MODIS MOD13Q1';
+      footprint = `Centre sample requested ±2 km; returned ${a.width.toFixed(2)} × ${a.height.toFixed(2)} km, nominal 250 m pixels. NDVI fill values excluded; not a cropland-only or quality-screened district estimate.`;
+    } catch (error) {
+      return json({ error: error instanceof ProviderFailure ? error.safeReason : 'NASA MODIS request could not complete. Try again or choose other dates.', sentinel_status: fallback_reason },503);
+    }
+  }
+  return json({ district, pre_date, post_date, provider, fallback_reason, footprint, before, after, ...metrics(before.mean,after.mean) });
 });

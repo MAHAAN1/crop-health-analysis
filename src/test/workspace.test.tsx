@@ -31,10 +31,13 @@ it("compares a selected district, clears stale results on edit and recovers from
   expect(compare).toBeEnabled();
   invoke.mockResolvedValueOnce({ data: {
     district: "Hyderabad", pre_date: "2025-01-01", post_date: "2025-02-01",
-    ndvi_pre: .51, ndvi_post: .62, ndvi_change: .11,
+    before: { mean: .51, from: "2025-01-01", to: "2025-01-16", valid_pixels: 5, actual_date: "2025-01-01" },
+    after: { mean: .62, from: "2025-02-02", to: "2025-02-17", valid_pixels: 4, actual_date: "2025-02-02" },
+    classification: "Stable / greener", provider: "NASA MODIS", color: "healthy", footprint: "4 km",
+    fallback_reason: "No Sentinel imagery", ndvi_change: .11, relative_drop_percent: 0,
   } });
   fireEvent.click(compare);
-  expect(await screen.findByText("Increase · +0.1100 NDVI")).toBeInTheDocument();
+  expect(await screen.findByText("Stable / greener · +0.1100 NDVI")).toBeInTheDocument();
   expect(screen.getByText("Download report")).toBeInTheDocument();
   change(/^After/, "2025-03-01");
   expect(screen.queryByText("Download report")).toBeNull();
