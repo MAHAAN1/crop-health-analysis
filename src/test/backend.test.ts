@@ -1,0 +1,65 @@
+import { afterEach, beforeEach, beforeAll, expect, it, vi } from "vitest";
+
+let handler: (request: Request) => Promise<Response>;
+const request = (body: unknown, authenticated = true) => handler(new Request("https://example.com/analyze", {
+  method: "POST",
+  headers: authenticated ? { authorization: "Bearer test" } : {},
+  body: JSON.stringify(body),
+}));
+const sample = { district: "Hyderabad", pre_date: "2025-01-01", post_date: "2025-02-01" };
+const mockFetch = vi.fn();
+beforeAll(async () => {
+  vi.stubGlobal("Deno", { serve: (fn: typeof handler) => { handler = fn; } });
+  await vi.importActual("../../supabase/functions/analyze/index.ts");
+});
+beforeEach(() => {
+  vi.stubGlobal("Deno", { env: { get: (key: string) => key.startsWith("SH_") ? undefined : "test" } });
+  vi.stubGlobal("fetch", mockFetch);
+});
+afterEach(() => {
+  vi.unstubAllGlobals();
+  mockFetch.mockReset();
+});
+
+it("refuses anonymous analysis before requesting satellite credentials", async () => {
+  expect((await request(sample, false)).status).toBe(401);
+  expect(mockFetch).not.toHaveBeenCalled();
+});
+
+it("rejects invalid sessions without calling the satellite provider", async () => {
+  mockFetch.mockResolvedValueOnce(new Response(null, { status: 401 }));
+  expect((await request(sample)).status).toBe(401);
+  expect(mockFetch).toHaveBeenCalledTimes(1);
+});
+
+it.each([{ ...sample, district: "Unknown" }, { ...sample, post_date: "2024-01-01" }, null])(
+  "rejects invalid inputs before processing", async body => {
+    mockFetch.mockResolvedValueOnce(Response.json({ id: "user" }));
+    expect((await request(body)).status).toBe(400);
+    expect(mockFetch).toHaveBeenCalledTimes(1);
+  });
+
+function stats(mean: number) {
+  return Response.json({ data: [{ outputs: { ndvi: { bands: { B0: { stats: { mean, sampleCount: 50, noDataCount: 1 } } } } } }] });
+}
+
+it("calculates NDVI change using the catalogue bounds and exact interval length", async () => {
+  mockFetch.mockResolvedValueOnce(Response.json({ id: "user" })).mockResolvedValueOnce(stats(.6)).mockResolvedValueOnce(stats(.3));
+  const response = await request({ ...sample, bbox: [0, 0, 1, 1] });
+  expect(await response.json()).toMatchObject({ ndvi_change: -.3, damage_percent: 50, classification: "Large decline" });
+  const input = JSON.parse(mockFetch.mock.calls[1][1].body);
+  expect(input.input.bounds.bbox).toEqual([78.2867, 17.185, 78.6867, 17.585]);
+  expect(input.aggregation.aggregationInterval.of).toBe("P15D");
+});
+
+it("returns a recoverable error when the second window has no observations", async () => {
+  mockFetch.mockResolvedValueOnce(Response.json({ id: "user" })).mockResolvedValueOnce(stats(.6)).mockResolvedValueOnce(Response.json({ data: [] }));
+  expect((await (await request(sample)).json()).error).toContain("No usable imagery");
+});
+
+it("keeps upstream error details private", async () => {
+  mockFetch.mockResolvedValueOnce(Response.json({ id: "user" })).mockResolvedValue(new Response("internal details", { status: 500 }));
+  const response = await request(sample);
+  expect(response.status).toBe(502);
+  expect(await response.text()).not.toContain("internal details");
+});

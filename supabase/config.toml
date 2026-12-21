@@ -1,0 +1,4 @@
+project_id = "crop-health-analysis"
+
+[functions.analyze]
+verify_jwt = true
