@@ -1,0 +1,9 @@
+data/
+samples/
+model.json
+*.tmp
+__pycache__/
+train.csv
+valid.csv
+test.csv
+bolivia.csv
