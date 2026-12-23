@@ -1,5 +1,5 @@
 import { afterEach,beforeEach,expect,it,vi } from 'vitest';
-import route from '../../api/field-analysis';
+import route from '../../server/field-analysis';
 const sample={scope:'field',points:[[78.4,17.5],[78.401,17.5],[78.401,17.501],[78.4,17.501]],pre_date:'2025-01-09',disaster_date:'2025-01-10',post_date:'2025-01-11',crop:'Maize',disaster:'Flood / waterlogging',stage:'Vegetative'};
 const request=(body:unknown,token='test')=>new Request('https://example.com/api/field-analysis',{method:'POST',headers:token?{Authorization:'Bearer '+token}:{},body:JSON.stringify(body)});
 const f=vi.fn();
