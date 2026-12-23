@@ -2,56 +2,14 @@ import { corsHeaders } from 'npm:@supabase/supabase-js@2/cors';
 import { z } from 'npm:zod@3';
 import { STATES } from '../_shared/districts.ts';
 import { authenticated } from '../_shared/auth.ts';
-import { DAY, validDate, windows, modisDate, modisObservations, nearestDistinct, metrics, type Period, type Observation } from '../_shared/analysis.ts';
+import { DAY, validDate, windows, modisDate, modisObservations, nearestDistinct, metrics, type Observation } from '../_shared/analysis.ts';
+
+import { createSentinelClient, ProviderFailure } from '../_shared/sentinel.ts';
+import { compareField } from '../_shared/compareField.ts';
 
 const json = (data: unknown, status = 200) => new Response(JSON.stringify(data), { status, headers: { ...corsHeaders, 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } });
 const Schema = z.object({ district: z.string().min(1).max(100), pre_date: z.string(), post_date: z.string() }).strict();
-let cachedToken: { value: string; expires: number } | null = null;
-class ProviderFailure extends Error { constructor(public safeReason: string) { super(safeReason); } }
-async function sentinelToken() {
-  if (cachedToken && cachedToken.expires > Date.now() + 60000) return cachedToken.value;
-  const id = Deno.env.get('CDSE_CLIENT_ID'), secret = Deno.env.get('CDSE_CLIENT_SECRET');
-  if (!id || !secret) throw new ProviderFailure('Copernicus Data Space OAuth is not configured.');
-  const response = await fetch('https://identity.dataspace.copernicus.eu/auth/realms/CDSE/protocol/openid-connect/token', {
-    method: 'POST', redirect: 'error', headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-    body: new URLSearchParams({ grant_type: 'client_credentials', client_id: id, client_secret: secret }), signal: AbortSignal.timeout(15000),
-  });
-  if (!response.ok) throw new ProviderFailure(`Copernicus Data Space authentication unavailable (HTTP ${response.status}).`);
-  const data = await response.json();
-  if (typeof data.access_token !== 'string' || !data.access_token) throw new ProviderFailure('Copernicus Data Space returned no access token.');
-  const expiresIn = Number(data.expires_in);
-  cachedToken = Number.isFinite(expiresIn) && expiresIn > 0
-    ? { value: data.access_token, expires: Date.now() + expiresIn * 1000 } : null;
-  return data.access_token;
-}
-const evalscript = `//VERSION=3
-function setup() { return { input: [{ bands: ["B04","B08","SCL","dataMask"] }], output: [{ id:"ndvi",bands:1,sampleType:"FLOAT32" },{ id:"dataMask",bands:1 }] }; }
-function evaluatePixel(s) {
-  const sum = s.B08 + s.B04;
-  const valid = s.dataMask === 1 && [4,5,6,7].indexOf(s.SCL) !== -1 && sum > 0;
-  return { ndvi:[valid ? (s.B08-s.B04)/sum : 0], dataMask:[valid ? 1 : 0] };
-}`;
-async function sentinelMean(token: string, bbox: number[], period: Period): Promise<Observation> {
-  const response = await fetch('https://sh.dataspace.copernicus.eu/statistics/v1', {
-    method: 'POST', redirect: 'error', headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }, signal: AbortSignal.timeout(25000),
-    body: JSON.stringify({ input: { bounds: { bbox, properties: { crs: 'http://www.opengis.net/def/crs/EPSG/0/4326' } },
-      data: [{ type: 'sentinel-2-l2a', dataFilter: { timeRange: period, maxCloudCoverage: 40, mosaickingOrder: 'leastCC' } }] },
-      aggregation: { timeRange: period, aggregationInterval: { of: `P${(Date.parse(period.to)-Date.parse(period.from))/DAY}D` }, evalscript, resx: 0.0009, resy: 0.0009 }, calculations: { ndvi: {} } }),
-  });
-  if (!response.ok) {
-    if (response.status === 401) cachedToken = null;
-    throw new ProviderFailure(`Copernicus Data Space statistics unavailable (HTTP ${response.status}).`);
-  }
-  const data = await response.json();
-  let sum = 0, count = 0;
-  for (const interval of data.data ?? []) {
-    const s = interval?.outputs?.ndvi?.bands?.B0?.stats;
-    const valid = Number(s?.sampleCount) - Number(s?.noDataCount ?? 0);
-    if (Number.isFinite(s?.mean) && s.mean >= -1 && s.mean <= 1 && valid > 0) { sum += s.mean * valid; count += valid; }
-  }
-  if (!count) throw new ProviderFailure('Copernicus Data Space found no usable cloud-filtered pixels.');
-  return { ...period, to: new Date(Date.parse(period.to) - DAY).toISOString().slice(0,10), from: period.from.slice(0,10), mean: sum / count, valid_pixels: count, actual_date: null };
-}
+const {sentinelToken,sentinelMean}=createSentinelClient(key=>Deno.env.get(key));
 async function modis(lat: number, lon: number, date: string, today: string) {
   const start = new Date(Math.max(Date.parse('2000-02-18'), Date.parse(date) - 32*DAY)).toISOString().slice(0,10);
   const end = new Date(Math.min(Date.parse(today), Date.parse(date) + 32*DAY)).toISOString().slice(0,10);
@@ -66,8 +24,13 @@ Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: corsHeaders });
   if (req.method !== 'POST') return json({ error: 'Use POST.' },405);
   if (!await authenticated(req)) return json({ error: 'Sign in with Google to compare satellite observations.' },401);
-  let parsed;
-  try { parsed = Schema.safeParse(await req.json()); } catch { return json({ error: 'Send a valid comparison request.' },400); }
+  let body;
+  try { body = await req.json(); } catch { return json({ error: 'Send a valid comparison request.' },400); }
+  if (body?.scope==='field') {
+    const result=await compareField(body,{sentinelToken,sentinelMean});
+    return json(result.data,result.status);
+  }
+  const parsed = Schema.safeParse(body);
   if (!parsed.success) return json({ error: 'Choose a supported district and two valid dates. Do not send coordinates.' },400);
   const { district, pre_date, post_date } = parsed.data;
   const centre = STATES.flatMap(s => s.regions.flatMap(r => r.districts)).find(d => d.name === district);

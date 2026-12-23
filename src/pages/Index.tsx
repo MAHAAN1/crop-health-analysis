@@ -13,6 +13,7 @@ import { Input } from "@/components/ui/input";
 import { Leaf, LogOut, ArrowRight, Loader2 } from "lucide-react";
 import { toast } from "sonner";
 import ResultsPanel from "@/components/ResultsPanel";
+import FieldWorkspace from "@/components/FieldWorkspace";
 
 function LocationSelect({ label, value, options, onChange }: {
   label: string; value: string; options?: { name: string }[]; onChange: (name: string) => void;
@@ -31,6 +32,7 @@ function LocationSelect({ label, value, options, onChange }: {
 
 export default function Index() {
   const navigate = useNavigate();
+  const [mode, setMode] = useState<"district" | "field">("district");
   const [session, setSession] = useState<Session | null>(null);
   const [stateName, setState] = useState("");
   const [regionName, setRegion] = useState("");
@@ -115,8 +117,12 @@ export default function Index() {
         <p className="overline text-primary mb-3">Field workspace &nbsp; / &nbsp; Andhra Pradesh &amp; Telangana</p>
         <h1 className="text-4xl sm:text-5xl font-semibold leading-tight">Vegetation comparison</h1>
         <div className="md:hidden"><MethodDialog /></div>
-        <p className="mt-3 text-muted-foreground">Choose a location and two dates to measure the change in greenness around a district centre.</p>
-        <div className="mt-8 grid gap-6 lg:grid-cols-[1fr_1.12fr] items-start">
+        <p className="mt-3 text-muted-foreground">Compare district sampling centres or draw your own field for disaster assessment.</p>
+        <div className="mt-6 flex flex-wrap gap-2" aria-label="Analysis mode">
+          <Button type="button" variant={mode==="district"?"default":"outline"} aria-pressed={mode==="district"} onClick={()=>setMode("district")}>District overview</Button>
+          <Button type="button" variant={mode==="field"?"default":"outline"} aria-pressed={mode==="field"} onClick={()=>setMode("field")}>My crop field / disaster</Button>
+        </div>
+        {mode==="field"?<FieldWorkspace/>:<div className="mt-8 grid gap-6 lg:grid-cols-[1fr_1.12fr] items-start">
           <Card className="p-5 sm:p-8 rounded-2xl min-w-0">
             <form onSubmit={e => { e.preventDefault(); void compare(); }}
               onChange={() => { setResult(null); setError(""); }}>
@@ -154,7 +160,7 @@ export default function Index() {
           <section aria-label="Study area and results" aria-live="polite" className="min-w-0">
             <ResultsPanel result={result} loading={loading} selected={district} />
           </section>
-        </div>
+        </div>}
       </main>
       <footer className="container max-w-6xl border-t py-6 text-sm text-muted-foreground">
         Normalized Difference Vegetation Index (NDVI) = (B08 − B04) / (B08 + B04) · Sentinel-2 L2A &amp; NASA MODIS
