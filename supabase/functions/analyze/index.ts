@@ -5,6 +5,7 @@ import { authenticated } from '../_shared/auth.ts';
 import { DAY, validDate, windows, modisDate, modisObservations, nearestDistinct, metrics, type Observation } from '../_shared/analysis.ts';
 
 import { createSentinelClient, ProviderFailure } from '../_shared/sentinel.ts';
+import { compareRadar } from '../_shared/radar.ts';
 import { compareField } from '../_shared/compareField.ts';
 
 const json = (data: unknown, status = 200) => new Response(JSON.stringify(data), { status, headers: { ...corsHeaders, 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } });
@@ -26,6 +27,10 @@ Deno.serve(async (req) => {
   if (!await authenticated(req)) return json({ error: 'Sign in with Google to compare satellite observations.' },401);
   let body;
   try { body = await req.json(); } catch { return json({ error: 'Send a valid comparison request.' },400); }
+  if (body?.scope==='radar') {
+    const result=await compareRadar(body,{sentinelToken});
+    return json(result.data,result.status);
+  }
   if (body?.scope==='field') {
     const result=await compareField(body,{sentinelToken,sentinelMean});
     return json(result.data,result.status);
