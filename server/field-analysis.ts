@@ -1,5 +1,6 @@
 /// <reference types="node" />
 import process from "node:process";
+import { compareRadar } from '../supabase/functions/_shared/radar.ts';
 import { compareField } from '../supabase/functions/_shared/compareField.ts';
 import { createSentinelClient } from '../supabase/functions/_shared/sentinel.ts';
 
@@ -26,7 +27,7 @@ export default {
       if(text.length>16000)return json({error:'Boundary request is too large.'},413);
       body=JSON.parse(text);
     }catch{return json({error:'Send a valid field request.'},400);}
-    const result=await compareField(body,client);
+    const result=body && typeof body==='object' && 'scope' in body && body.scope==='radar' ? await compareRadar(body,client) : await compareField(body,client);
     return json(result.data,result.status);
   },
 };
