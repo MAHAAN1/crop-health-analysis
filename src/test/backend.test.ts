@@ -140,3 +140,36 @@ it.each([429, 401, 503])("uses both NASA observations when the second CDSE stati
   expect(result.fallback_reason).toContain(String(status));
   expect(result.fallback_reason).not.toContain("private response");
 });
+
+const fieldSample={scope:'field',points:[[78.4,17.5],[78.401,17.5],[78.401,17.501],[78.4,17.501]],pre_date:'2025-01-09',disaster_date:'2025-01-10',post_date:'2025-01-11',crop:'Maize',disaster:'Flood / waterlogging',stage:'Vegetative'};
+function fieldStats(mean:number,count=100){
+  return Response.json({data:[{outputs:{ndvi:{bands:{B0:{stats:{mean,sampleCount:132,noDataCount:132-count}}}}}}]});
+}
+it('compares the exact polygon with 10m pixels on separate sides of the disaster',async()=>{
+  mockFetch.mockResolvedValueOnce(Response.json({id:'user'})).mockResolvedValueOnce(Response.json({access_token:'token',expires_in:600})).mockResolvedValueOnce(fieldStats(.6)).mockResolvedValueOnce(fieldStats(.3));
+  const r=await request(fieldSample),data=await r.json();
+  expect(r.status).toBe(200);
+  expect(data).toMatchObject({scope:'field',provider:'Copernicus Data Space · Sentinel-2 L2A',points:fieldSample.points,ndvi_change:-.3});
+  expect(data.before.to).toBe('2025-01-09');expect(data.after.from).toBe('2025-01-11');
+  const input=JSON.parse(mockFetch.mock.calls[2][1].body);
+  expect(input.input.bounds.geometry.coordinates[0]).toEqual([...fieldSample.points,fieldSample.points[0]]);
+  expect(input.input.bounds.bbox).toBeUndefined();
+  expect(input.aggregation.width).toBeLessThan(15);
+  expect(input.aggregation.height).toBeLessThan(15);
+  expect(input.aggregation.resx).toBeUndefined();
+});
+it('rejects invalid geometry before requesting credentials',async()=>{
+  mockFetch.mockResolvedValueOnce(Response.json({id:'user'}));
+  const r=await request({...fieldSample,points:[[78.4,17.5],[78.401,17.501],[78.4,17.501],[78.401,17.5]]});
+  expect(r.status).toBe(400);expect(mockFetch).toHaveBeenCalledTimes(1);
+});
+it('does not substitute coarse NASA data for a failed field request',async()=>{
+  mockFetch.mockResolvedValueOnce(Response.json({id:'user'})).mockResolvedValueOnce(new Response(null,{status:401}));
+  const r=await request(fieldSample);
+  expect(r.status).toBe(503);expect((await r.json()).error).toMatch(/never substitutes/);expect(mockFetch).toHaveBeenCalledTimes(2);
+});
+it('refuses field results with inadequate clear-pixel coverage',async()=>{
+  mockFetch.mockResolvedValueOnce(Response.json({id:'user'})).mockResolvedValueOnce(Response.json({access_token:'token'})).mockResolvedValueOnce(fieldStats(.6,10)).mockResolvedValueOnce(fieldStats(.3));
+  const r=await request(fieldSample);
+  expect(r.status).toBe(422);expect((await r.json()).error).toMatch(/Too few clear pixels/);expect(mockFetch).toHaveBeenCalledTimes(4);
+});
