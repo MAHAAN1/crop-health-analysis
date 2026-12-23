@@ -8,6 +8,9 @@ const request = (body: unknown, authenticated = true) => handler(new Request("ht
 }));
 const sample = { district: "Hyderabad", pre_date: "2025-01-01", post_date: "2025-02-01" };
 const mockFetch = vi.fn();
+const env = vi.fn((key: string) => key === "SUPABASE_URL" ? "https://example.com" : "test");
+const tokenUrl = "https://identity.dataspace.copernicus.eu/auth/realms/CDSE/protocol/openid-connect/token";
+const statisticsUrl = "https://sh.dataspace.copernicus.eu/statistics/v1";
 beforeEach(async () => {
   vi.resetModules();
   vi.stubGlobal("Deno", { serve: (fn: typeof handler) => { handler = fn; } });
@@ -15,12 +18,13 @@ beforeEach(async () => {
 });
 beforeEach(() => {
 
-  vi.stubGlobal("Deno", { env: { get: (key: string) => key === "SUPABASE_URL" ? "https://example.com" : "test" } });
+  vi.stubGlobal("Deno", { env: { get: env } });
   vi.stubGlobal("fetch", mockFetch);
 });
 afterEach(() => {
   vi.unstubAllGlobals();
   mockFetch.mockReset();
+  env.mockClear();
 });
 
 it("refuses anonymous analysis before requesting satellite credentials", async () => {
@@ -48,8 +52,21 @@ function stats(mean: number) {
 it("calculates NDVI change using the catalogue bounds and exact interval length", async () => {
   mockFetch.mockResolvedValueOnce(Response.json({ id: "user" })).mockResolvedValueOnce(Response.json({access_token: "test"})).mockResolvedValueOnce(stats(.6)).mockResolvedValueOnce(stats(.3));
   const response = await request(sample);
-  expect(await response.json()).toMatchObject({ ndvi_change: -.3, relative_drop_percent: 50, classification: "Strong decline" });
+  expect(await response.json()).toMatchObject({ provider: "Copernicus Data Space · Sentinel-2 L2A", fallback_reason: null, ndvi_change: -.3, relative_drop_percent: 50, classification: "Strong decline" });
+  expect(env).toHaveBeenCalledWith("CDSE_CLIENT_ID");
+  expect(env).toHaveBeenCalledWith("CDSE_CLIENT_SECRET");
+  expect(env).not.toHaveBeenCalledWith("SH_CLIENT_ID");
+  expect(env).not.toHaveBeenCalledWith("SH_CLIENT_SECRET");
+  expect(mockFetch.mock.calls[1][0]).toBe(tokenUrl);
+  expect(new URLSearchParams(mockFetch.mock.calls[1][1].body).get("grant_type")).toBe("client_credentials");
+  expect(new URLSearchParams(mockFetch.mock.calls[1][1].body).get("client_id")).toBe("test");
+  for (const i of [2, 3]) {
+    expect(mockFetch.mock.calls[i][0]).toBe(statisticsUrl);
+    expect(mockFetch.mock.calls[i][1].headers.Authorization).toBe("Bearer test");
+    expect(mockFetch.mock.calls[i][1].redirect).toBe("error");
+  }
   const input = JSON.parse(mockFetch.mock.calls[2][1].body);
+  expect(input.input.data[0].type).toBe("sentinel-2-l2a");
   expect(input.input.bounds.bbox).toEqual([78.2867, 17.185, 78.6867, 17.585]);
   expect(input.aggregation.aggregationInterval.of).toBe("P15D");
 });
@@ -81,4 +98,45 @@ it("uses actual MODIS periods for both dates when Sentinel authentication fails"
   expect(data.after.mean).toBeCloseTo(.23);
   expect(data.before.valid_pixels).toBe(1);
   expect(data.fallback_reason).toContain("401");
+});
+
+
+function modisSample(date: string, value: number) {
+  return Response.json({
+    ncols: 17, nrows: 17, cellsize: 231.66,
+    subset: [{ calendar_date: date, data: [value, -3000] }],
+  });
+}
+
+it("skips CDSE and uses both NASA observations if either credential is missing", async () => {
+  // Override all accesses to CDSE secrets; commercial credentials remain present.
+  vi.stubGlobal("Deno", { env: { get: (key: string) =>
+    key === "CDSE_CLIENT_SECRET" ? undefined : key === "SUPABASE_URL" ? "https://example.com" : "test" } });
+  mockFetch.mockResolvedValueOnce(Response.json({ id: "user" }))
+    .mockResolvedValueOnce(modisSample("2025-01-01", 2100))
+    .mockResolvedValueOnce(modisSample("2025-02-02", 2300));
+  const response = await request(sample);
+  expect(response.status).toBe(200);
+  const result = await response.json();
+  expect(result.provider).toContain("MODIS");
+  expect(result.fallback_reason).toContain("not configured");
+  expect(mockFetch.mock.calls.map(call => String(call[0]))).not.toContain(tokenUrl);
+  expect(mockFetch.mock.calls.map(call => String(call[0]))).not.toContain(statisticsUrl);
+});
+
+it.each([429, 401, 503])("uses both NASA observations when the second CDSE statistics request fails (%s)", async status => {
+  mockFetch.mockResolvedValueOnce(Response.json({ id: "user" }))
+    .mockResolvedValueOnce(Response.json({ access_token: "test", expires_in: 600 }))
+    .mockResolvedValueOnce(stats(.6))
+    .mockResolvedValueOnce(new Response("private response", { status }))
+    .mockResolvedValueOnce(modisSample("2025-01-01", 2100))
+    .mockResolvedValueOnce(modisSample("2025-02-02", 2300));
+  const response = await request(sample);
+  expect(response.status).toBe(200);
+  const result = await response.json();
+  expect(result.provider).toContain("MODIS");
+  expect(result.before.mean).toBeCloseTo(.21);
+  expect(result.after.mean).toBeCloseTo(.23);
+  expect(result.fallback_reason).toContain(String(status));
+  expect(result.fallback_reason).not.toContain("private response");
 });
